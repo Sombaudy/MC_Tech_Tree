@@ -85,7 +85,7 @@ nodes:
     quantity_requires:
       planks: 4
     pos: [60, 340]
-    notes: Unlocks 3×3 recipes
+    notes: Unlocks 3Ã—3 recipes
 
   - id: furnace
     label: Furnace
@@ -230,7 +230,7 @@ nodes:
     quantity_requires:
       iron_ore: 1
     pos: [570, 900]
-    notes: 1 ore → 1 ingot
+    notes: 1 ore â†’ 1 ingot
 
   - id: iron_pickaxe
     label: Iron pickaxe
@@ -345,7 +345,7 @@ nodes:
     quantity_requires:
       diamond: 3
       sticks: 2
-    pos: [57, 1319]
+    pos: [60, 1320]
 
   - id: diamond_sword
     label: Diamond sword
@@ -382,7 +382,7 @@ nodes:
       - crafting_table
     quantity_requires:
       diamond: 5
-    pos: [740, 1320]
+    pos: [570, 1320]
 
   - id: diamond_leggings
     label: Diamond leggings
@@ -394,7 +394,7 @@ nodes:
       - crafting_table
     quantity_requires:
       diamond: 7
-    pos: [910, 1320]
+    pos: [740, 1320]
 
   - id: diamond_boots
     label: Diamond boots
@@ -406,7 +406,7 @@ nodes:
       - crafting_table
     quantity_requires:
       diamond: 4
-    pos: [1080, 1320]
+    pos: [910, 1320]
 
   - id: full_diamond
     label: Full diamond
@@ -420,7 +420,7 @@ nodes:
       - diamond_leggings
       - diamond_boots
     quantity_requires: {}
-    pos: [570, 1320]
+    pos: [1080, 1320]
 
   - id: full_iron
     label: Full iron

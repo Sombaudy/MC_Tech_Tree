@@ -389,13 +389,13 @@
 
   <button class="btn" onclick="addNodeModal()">+ Add Node</button>
   <button class="btn" onclick="autoLayout()">Auto Layout</button>
+  <button class="btn" onclick="saveAsDefault()">Save as Default</button>
 
   <div id="spacer"></div>
 
-  <button class="btn" onclick="showExport('yaml')">Export YAML</button>
   <button class="btn" onclick="showExport('json')">Export JSON</button>
   <button class="btn primary" onclick="showExport('training')">Export Training</button>
-  <button class="btn" onclick="importYAML()">Import YAML</button>
+  <button class="btn" onclick="importJSON()">Import JSON</button>
 </div>
 
 <!-- ── Main area ──────────────────────────────────────── -->
@@ -552,7 +552,7 @@
   </div>
 </div>
 
-<input type="file" id="file-input" accept=".yaml,.yml,.json" style="display:none" onchange="handleFileImport(event)"/>
+<input type="file" id="file-input" accept=".json" style="display:none"/>
 <datalist id="node-id-list"></datalist>
 
 <script>
@@ -874,16 +874,8 @@ function onNodeMouseDown(e, id) {
       ox: wp.x - nodes[id].pos[0],
       oy: wp.y - nodes[id].pos[1]
     };
-  } else if (mode === 'connect') {
-    connectStart = id;
-    const c = nodeCenter(nodes[id]);
-    const sp = worldToScreen(c.x, c.y);
-    const te = $('temp-edge');
-    te.style.display = '';
-    te.setAttribute('d', `M${sp.x},${sp.y} L${sp.x},${sp.y}`);
-    e.stopPropagation();
+  // edit mode: no drag, click handler does the work 
   }
-  // edit mode: no drag, click handler does the work
 }
 
 function onNodeClick(e, id) {
@@ -894,7 +886,17 @@ function onNodeClick(e, id) {
   } else if (mode === 'select') {
     select(id);
   } else if (mode === 'connect') {
-    if (connectStart && connectStart !== id) {
+    if (!connectStart) {
+      connectStart = id;
+      const c = nodeCenter(nodes[id]);
+      const sp = worldToScreen(c.x, c.y);
+      const te = $('temp-edge');
+      te.style.display = '';
+      te.setAttribute('d', `M${sp.x},${sp.y} L${sp.x},${sp.y}`);
+    } else if (connectStart === id) {
+      connectStart = null;
+      $('temp-edge').style.display = 'none';
+    } else {
       addEdge(connectStart, id);
       connectStart = null;
       $('temp-edge').style.display = 'none';
@@ -912,7 +914,7 @@ function onNodeDblClick(e, id) {
 }
 
 svg.addEventListener('click', e => {
-  if (connectStart) {
+  if (connectStart && !e.target.closest('[data-id]')) {
     connectStart = null;
     $('temp-edge').style.display = 'none';
   }
@@ -1255,6 +1257,12 @@ function autoLayout() {
   zoom = 0.75;
   renderAll();
   toast('Layout applied');
+}
+
+function saveAsDefault() {
+  const nodeList = Object.values(nodes);
+  localStorage.setItem('hrl_seed_data', JSON.stringify({ nodes: nodeList, edges }));
+  toast('Saved as default — reloads with this data');
 }
 
 // ── Add node modal ────────────────────────────────────────────────────────
@@ -1618,9 +1626,7 @@ function showExport(fmt) {
   let content = '';
   const nodeList = Object.values(nodes);
 
-  if (fmt === 'yaml') {
-    content = toYAML(nodeList);
-  } else if (fmt === 'json') {
+  if (fmt === 'json') {
     content = JSON.stringify({ nodes: nodeList }, null, 2);
   } else if (fmt === 'training') {
     const rewardTable = {};
@@ -1666,8 +1672,7 @@ function copyExport() {
 
 function downloadExport(fmt) {
   const text = $('export-text').value;
-  const ext  = fmt === 'yaml' ? 'yaml' : 'json';
-  const name = fmt === 'training' ? 'training_config.json' : `tech_tree.${ext}`;
+  const name = fmt === 'training' ? 'training_config.json' : `tech_tree.json`;
   const blob = new Blob([text], { type: 'text/plain' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1680,93 +1685,51 @@ function escapeHtml(s) {
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
-// ── YAML serialiser (no external lib needed) ──────────────────────────────
-
-function toYAML(nodeList) {
-  const lines = [
-    'meta:',
-    '  name: Minecraft HRL Tech Tree',
-    '  version: "1.1"',
-    '',
-    'nodes:',
-  ];
-  for (const n of nodeList) {
-    lines.push(`  - id: ${n.id}`);
-    lines.push(`    label: ${yamlStr(n.label)}`);
-    lines.push(`    tier: ${n.tier}`);
-    lines.push(`    type: ${n.type}`);
-    lines.push(`    reward: ${n.reward}`);
-    if (n.one_shot) lines.push(`    one_shot: true`);
-    if (n.requires && n.requires.length) {
-      lines.push(`    requires:`);
-      for (const r of n.requires) lines.push(`      - ${r}`);
-    } else {
-      lines.push(`    requires: []`);
-    }
-    const qty = n.quantity_requires || {};
-    const qtyEntries = Object.entries(qty);
-    if (qtyEntries.length) {
-      lines.push(`    quantity_requires:`);
-      for (const [k, v] of qtyEntries) lines.push(`      ${k}: ${v}`);
-    } else {
-      lines.push(`    quantity_requires: {}`);
-    }
-    lines.push(`    pos: [${Math.round(n.pos[0])}, ${Math.round(n.pos[1])}]`);
-    if (n.notes) lines.push(`    notes: ${yamlStr(n.notes)}`);
-    lines.push('');
-  }
-  return lines.join('\n');
-}
-
-function yamlStr(s) {
-  if (/[:#\[\]{},&*?|<>=!%@`]/.test(s) || s.includes('\n')) return JSON.stringify(s);
-  return s;
-}
-
 // ── Import ────────────────────────────────────────────────────────────────
 
-function importYAML() {
-  $('file-input').click();
-}
-
-function handleFileImport(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    try {
-      let data;
-      if (file.name.endsWith('.json')) {
-        data = JSON.parse(e.target.result);
-      } else {
-        // Minimal YAML parser for our specific format
-        data = parseSimpleYAML(e.target.result);
+function importJSON() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        loadFromData(data);
+        toast(`Loaded ${Object.keys(nodes).length} nodes`);
+      } catch(err) {
+        toast('Import failed: ' + err.message);
       }
-      loadFromData(data);
-      toast(`Loaded ${Object.keys(nodes).length} nodes`);
-    } catch(err) {
-      toast('Import failed: ' + err.message);
-    }
+    };
+    reader.readAsText(file);
   };
-  reader.readAsText(file);
-  event.target.value = '';
+  input.click();
 }
 
 function loadFromData(data) {
   nodes = {};
   edges = [];
+
+  // Training JSON stores requires/quantity_requires flat at top level — merge into nodes
   const rawNodes = data.nodes || [];
+  const flatReqs    = data.requires          || {};
+  const flatQtyReqs = data.quantity_requires || {};
+
   for (const n of (Array.isArray(rawNodes) ? rawNodes : Object.values(rawNodes))) {
     nodes[n.id] = {
       ...n,
-      requires:          n.requires          || [],
-      quantity_requires: n.quantity_requires || {},
+      requires:          flatReqs[n.id]    ?? n.requires          ?? [],
+      quantity_requires: flatQtyReqs[n.id] ?? n.quantity_requires ?? {},
       pos: n.pos || [100, 100],
     };
   }
-  // Build binary-requires edges
+
+  // Rebuild all edges from requires AND quantity_requires
   for (const n of Object.values(nodes)) {
-    for (const req of n.requires) {
+    for (const req of (n.requires || [])) {
       if (nodes[req] && !edges.some(e => e.from === req && e.to === n.id)) {
         edges.push({ from: req, to: n.id });
       }
@@ -1775,67 +1738,6 @@ function loadFromData(data) {
   autoLayout();
   updateDatalist();
   select(null);
-}
-
-// ── Minimal YAML parser (for our specific format only) ────────────────────
-
-function parseSimpleYAML(text) {
-  const nodeList = [];
-  let current = null;
-  let inReq = false;
-  let inQty = false;
-
-  for (const raw of text.split('\n')) {
-    const line = raw;
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const depth = line.search(/\S/);
-
-    if (depth === 2 && trimmed.startsWith('- id:')) {
-      if (current) nodeList.push(current);
-      current = { id: trimmed.slice(5).trim(), requires: [], quantity_requires: {}, pos: [0, 0] };
-      inReq = false;
-      inQty = false;
-    } else if (current && depth === 4) {
-      inReq = false; inQty = false;  // reset on any depth-4 key
-      if (trimmed.startsWith('label:'))    current.label    = trimmed.slice(6).trim();
-      else if (trimmed.startsWith('tier:'))     current.tier     = +trimmed.slice(5).trim();
-      else if (trimmed.startsWith('type:'))     current.type     = trimmed.slice(5).trim();
-      else if (trimmed.startsWith('reward:'))   current.reward   = +trimmed.slice(7).trim();
-      else if (trimmed.startsWith('one_shot:')) current.one_shot = trimmed.includes('true');
-      else if (trimmed.startsWith('notes:'))    current.notes    = trimmed.slice(6).trim();
-      else if (trimmed.startsWith('pos:')) {
-        const m = trimmed.match(/\[([^,]+),([^\]]+)\]/);
-        if (m) current.pos = [+m[1], +m[2]];
-      }
-      else if (trimmed.startsWith('requires:')) {
-        const rest = trimmed.slice(9).trim();
-        // inline list: requires: [a, b]
-        if (rest.startsWith('[') && rest !== '[]') {
-          const items = rest.slice(1, rest.lastIndexOf(']')).split(',');
-          current.requires = items.map(s => s.trim()).filter(Boolean);
-        } else if (rest && rest !== '[]') {
-          inReq = true;
-        }
-      }
-      else if (trimmed.startsWith('quantity_requires:')) {
-        const rest = trimmed.slice(18).trim();
-        if (rest && rest !== '{}') inQty = true;
-      }
-    } else if (current && inReq && depth === 6 && trimmed.startsWith('- ')) {
-      current.requires.push(trimmed.slice(2).trim());
-    } else if (current && inQty && depth === 6 && trimmed.includes(':')) {
-      const colonIdx = trimmed.indexOf(':');
-      const k = trimmed.slice(0, colonIdx).trim();
-      const v = parseInt(trimmed.slice(colonIdx + 1).trim()) || 1;
-      current.quantity_requires[k] = v;
-    } else if (current && depth === 4) {
-      inReq = false; inQty = false;
-    }
-  }
-  if (current) nodeList.push(current);
-  return { nodes: nodeList };
 }
 
 // ── Keyboard shortcuts ────────────────────────────────────────────────────
@@ -1847,7 +1749,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'z' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); undoAction(); }
   if (e.key === 'Enter' || e.key === 'e') { if (selectedId) openEditModal(selectedId); }
   if (e.key === 'n') addNodeModal();
-  if (e.key === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); showExport('yaml'); }
+  if (e.key === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); showExport('json'); }
   if (e.key === 'c' && !e.ctrlKey && !e.metaKey) setMode('connect');
   if (e.key === 'd' && !e.ctrlKey) setMode('delete');
   if (e.key === 'v') setMode('select');
@@ -1921,7 +1823,15 @@ const SEED_DATA = {nodes:[
 
 // ── Boot ──────────────────────────────────────────────────────────────────
 
-loadFromData(SEED_DATA);
+function getBootData() {
+  try {
+    const saved = localStorage.getItem('hrl_seed_data');
+    if (saved) return JSON.parse(saved);
+  } catch(e) {}
+  return SEED_DATA;
+}
+
+loadFromData(getBootData());
 </script>
 </body>
 </html>
