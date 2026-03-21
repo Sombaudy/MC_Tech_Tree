@@ -10,10 +10,31 @@ and what reward fires when the agent first obtains each one.
 
 | File | Purpose |
 |---|---|
-| `tech_tree.yaml` | Hand-editable source of truth. Edit this directly or via the editor. |
-| `tech_tree_editor.html` | Visual drag-and-drop editor. Open in any browser, no server needed. |
+| `tech_tree_editor.html` | Visual editor. Open in any browser, no server needed. The tree lives here. |
 | `tech_tree.py` | Validator, exporter, and runtime reward manager. |
-| `training_config.json` | Flat JSON consumed by training scripts. Re-export after any YAML change. |
+| `training_config.json` | Flat JSON consumed by training scripts. Export from the editor or via Python. |
+
+---
+
+## Workflow
+
+The editor is the single source of truth. The typical loop is:
+
+1. Open `tech_tree_editor.html` in a browser
+2. Edit nodes visually — add, connect, delete, change rewards
+3. Click **Save as Default** to persist your state across browser sessions
+4. Click **Export Training** → downloads `training_config.json`
+5. Your training code loads `training_config.json`
+
+To back up or share your tree, use **Export JSON** → produces `tech_tree.json`.
+To restore it on another machine, use **Import JSON**.
+
+The Python file can also generate `training_config.json` from a previously
+exported JSON:
+
+```bash
+python tech_tree.py --export training
+```
 
 ---
 
@@ -21,12 +42,12 @@ and what reward fires when the agent first obtains each one.
 
 | Tier | Contents |
 |---|---|
-| 0 | Raw resources with no prerequisites (wood log) |
-| 1 | Basic craftables: planks, sticks |
+| 0 | Wood log (only free resource) |
+| 1 | Planks, sticks |
 | 2 | Crafting table |
-| 3 | Wooden tools and weapons; basic combat gate |
-| 4 | Coal, stone, torch (unlocked by wooden pickaxe) |
-| 5 | Furnace, stone tools (unlocked by wooden pickaxe + stone) |
+| 3 | Wooden tools and weapons |
+| 4 | Coal, stone, torch (hard-gated behind wooden pickaxe) |
+| 5 | Furnace, stone tools |
 | 6 | Iron ore, iron ingot, smelt gate, mine-iron gate |
 | 7 | Iron tools, iron armor, iron combat gates |
 | 8 | Mine-diamond gate, raw diamond (hard-gated behind iron pickaxe) |
@@ -49,11 +70,11 @@ and what reward fires when the agent first obtains each one.
 Each node has two independent prerequisite fields:
 
 **`requires`** — binary existence check. The listed nodes must have been obtained
-at least once before this node can be unlocked. Used for hard tool gates:
+at least once before this node can unlock. Used for hard tool gates:
 
 ```
-iron_ore requires [stone_pickaxe]   # wooden pickaxe drops nothing — hard lock
-diamond  requires [iron_pickaxe]    # stone pickaxe drops nothing — hard lock
+iron_ore  requires [stone_pickaxe]   # wooden pickaxe drops nothing — hard lock
+diamond   requires [iron_pickaxe]    # stone pickaxe drops nothing — hard lock
 ```
 
 **`quantity_requires`** — inventory count check. The agent must hold at least N
@@ -61,12 +82,15 @@ of each listed item before the craft reward fires. Reflects actual Minecraft
 recipe costs:
 
 ```
-iron_pickaxe quantity_requires: {iron_ingot: 3, sticks: 2}
-iron_chestplate quantity_requires: {iron_ingot: 8}
-nether_portal quantity_requires: {obsidian: 10}
+iron_pickaxe     quantity_requires: {iron_ingot: 3, sticks: 2}
+iron_chestplate  quantity_requires: {iron_ingot: 8}
+nether_portal    quantity_requires: {obsidian: 10}
 ```
 
 Both checks must pass for a node's reward to fire.
+
+In the editor, `requires` edges are drawn as **solid blue arrows**.
+`quantity_requires` edges are drawn as **dashed amber arrows** labelled with ×N.
 
 ---
 
@@ -76,9 +100,9 @@ Rewards increase with progression depth. Small dense rewards early, large sparse
 rewards at capability gates and milestones:
 
 ```
-wood_log        +0.3    planks          +0.4
-crafting_table  +1.0    wooden_pickaxe  +1.0
-stone_pickaxe   +1.5    gate_mine_iron  +3.0  ← capability unlock
+wood_log        +0.3    planks            +0.4
+crafting_table  +1.0    wooden_pickaxe    +1.0
+stone_pickaxe   +1.5    gate_mine_iron    +3.0  ← capability unlock
 iron_pickaxe    +3.0    gate_mine_diamond +5.0
 diamond_pickaxe +6.0    gate_full_diamond +12.0
 ```
@@ -87,10 +111,9 @@ diamond_pickaxe +6.0    gate_full_diamond +12.0
 per episode regardless of how many times the agent re-obtains them.
 
 **Why no tool-tier reward multipliers:** The agent is incentivised to upgrade
-tools through the tech tree's own structure — iron pickaxe gives +3.0 and
-unlocks a +5.0 gate, creating an +8.0 pull signal. The environment's step cost
-(mining iron ore with a stone pickaxe takes ~3× longer) handles the efficiency
-incentive without needing reward shaping.
+tools through the tree's own structure — iron pickaxe gives +3.0 and unlocks a
++5.0 gate, an +8.0 pull signal. The environment's step cost handles efficiency
+without needing reward shaping.
 
 ---
 
@@ -99,7 +122,7 @@ incentive without needing reward shaping.
 ```python
 from tech_tree import TechTreeRewardManager
 
-manager = TechTreeRewardManager.from_yaml()
+manager = TechTreeRewardManager.from_json("training_config.json")
 
 # --- Episode start ---
 manager.reset()
@@ -122,40 +145,42 @@ chain = manager.subgoal_chain("iron_pickaxe")
 
 ---
 
-## Editing the Tree
+## Editor Reference
 
-**Visual editor** — open `tech_tree_editor.html` in a browser:
+Open `tech_tree_editor.html` in any browser — no install, no server.
 
 | Mode | Key | Action |
 |---|---|---|
-| Select | V | Drag nodes to reposition |
-| Edit | E | Click a node to open edit modal |
-| Connect | C | Drag from node to node to add a prerequisite edge |
+| Select | V | Drag nodes to reposition, click to highlight |
+| Edit | E | Click a node to open the edit modal |
+| Connect | C | Click source node, then click target node to draw an edge |
 | Delete | D | Click a node or edge to remove it |
-| — | N | Add a new node |
-| — | Ctrl+Z | Undo last change |
-| — | Ctrl+S | Export YAML |
+| — | N | Open add-node modal |
+| — | Ctrl+Z | Undo last change (40-step history) |
+| — | Ctrl+S | Export JSON |
+| — | Escape | Cancel current action, return to Select |
 
-After editing, click **Export YAML** to save `tech_tree.yaml`, then run:
+**Toolbar buttons:**
 
-```bash
-python tech_tree.py --export training
-```
+| Button | Action |
+|---|---|
+| + Add Node | Add a new node at canvas centre |
+| Auto Layout | Reposition all nodes by tier |
+| Save as Default | Persist current state to localStorage (survives page reload) |
+| Export JSON | Download full editor state as `tech_tree.json` |
+| Export Training | Download flat training config as `training_config.json` |
+| Import JSON | Load a previously exported JSON back into the editor |
 
-**Direct YAML editing** — edit `tech_tree.yaml` in any text editor, then validate:
-
-```bash
-python tech_tree.py                     # validate only
-python tech_tree.py --export training   # validate + write training_config.json
-python tech_tree.py --export dot        # write Graphviz .dot for external viewers
-python tech_tree.py --add               # interactive CLI wizard to add a node
-```
+**Connect mode details:** First click picks the source node (green glow, dashed
+arrow follows cursor). Second click on any other node completes the edge and adds
+it to that node's `requires` list. Clicking the same node or clicking empty canvas
+cancels. Solid blue = binary `requires`. Dashed amber = `quantity_requires`.
 
 ---
 
 ## Validation Checks
 
-The validator (`tech_tree.py`) catches:
+The Python validator (`tech_tree.py`) catches:
 
 - Duplicate node IDs
 - `requires` or `quantity_requires` referencing a non-existent node
@@ -163,3 +188,6 @@ The validator (`tech_tree.py`) catches:
 - Reward regression between same-type craftable nodes
 - Gates or milestones with no prerequisites
 - Invalid node type values
+
+The editor also runs inline validation in the properties panel and edit modal,
+highlighting errors in real time as you edit.
